@@ -44,6 +44,11 @@ init :: (window: &glfw.Window) {
     })
 
     glfw.SetCursorPosCallback(window, (window: &glfw.Window, x: f64, y: f64) {
+        #static first := true
+        if first {
+            first = false
+            return
+        }
         events.push(Mouse_Motion_Event {{f32(x), f32(y)}})
     })
 }
