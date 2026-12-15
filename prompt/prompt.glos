@@ -1,0 +1,82 @@
+Prompt :: struct {
+    str:     strings.Builder
+    cursor:  s64
+    changed: bool
+}
+
+free :: inline (this: &Prompt) {
+    this.str.free()
+}
+
+insert :: inline (this: &Prompt, ch: u8) {
+    this.str.insert(this.cursor, ch)
+    this.cursor += 1
+    this.changed  = true
+}
+
+delete :: inline (this: &Prompt, motion: (p: &Prompt)) {
+    mark := this.cursor
+    motion(this)
+
+    begin := min(mark, this.cursor)
+    end   := max(mark, this.cursor)
+    this.str.remove(begin, end - begin)
+    this.cursor  = begin
+    this.changed = begin != end
+}
+
+begin :: (this: &Prompt) {
+    this.cursor = 0
+}
+
+end :: (this: &Prompt) {
+    this.cursor = this.str.count
+}
+
+prev_char :: (this: &Prompt) {
+    if this.cursor > 0 {
+        this.cursor -= 1
+    }
+}
+
+next_char :: (this: &Prompt) {
+    if this.cursor < this.str.count {
+        this.cursor += 1
+    }
+}
+
+prev_word :: (this: &Prompt) {
+    if this.cursor == 0 {
+        return
+    }
+
+    for this.cursor > 0 && !is_word(this.str[this.cursor - 1]) {
+        this.cursor -= 1
+    }
+
+    for this.cursor > 0 && is_word(this.str[this.cursor - 1]) {
+        this.cursor -= 1
+    }
+}
+
+next_word :: (this: &Prompt) {
+    if this.cursor >= this.str.count {
+        return
+    }
+
+    for this.cursor < this.str.count && !is_word(this.str[this.cursor]) {
+        this.cursor += 1
+    }
+
+    for this.cursor < this.str.count && is_word(this.str[this.cursor]) {
+        this.cursor += 1
+    }
+}
+
+#private
+is_word :: inline (ch: u8) -> bool {
+    return unicode.is_alnum(rune(ch)) || ch == '_'
+}
+
+strings :: #import "strings"
+unicode :: #import "unicode"

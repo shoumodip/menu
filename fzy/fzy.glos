@@ -1,0 +1,296 @@
+Fzy :: struct {
+    matches:   [..]Match
+    positions: [..]s64
+
+    // Internal
+    B: [..]f64
+    D: [..]f64
+    M: [..]f64
+}
+
+Match :: struct {
+    str:       string
+    score:     f64
+    positions: []s64
+}
+
+free :: (this: &Fzy) {
+    this.B.free()
+    this.D.free()
+    this.M.free()
+    this.matches.free()
+    this.positions.free()
+}
+
+filter :: (this: &Fzy, items: []string, query: string) {
+    this.matches.count = 0
+
+    this.positions.count = query.count * items.count
+    this.positions.reserve(this.positions.count)
+
+    for i, item := range items {
+        if has(item, query) {
+            match := Match {}
+            match.str = item
+
+            start := this.matches.count * query.count
+            match.positions = this.positions[start..start + query.count]
+
+            calculate(this, &match, query)
+            this.matches.push(match)
+        }
+
+    }
+
+    if query != "" {
+        slices.sort_by(this.matches, (lhs: Match, rhs: Match) -> bool {
+            return lhs.score > rhs.score
+        })
+    }
+}
+
+#private ...
+
+has :: (item: string, query: string) -> bool {
+    if query.count > item.count {
+        return false
+    }
+
+    for i, j: s64; i < query.count; i += 1 {
+        lower := u8(unicode.to_lower(rune(query[i])))
+        upper := u8(unicode.to_upper(rune(query[i])))
+
+        found := false
+        for j < item.count {
+            ch := item[j]; j += 1
+            if ch == lower || ch == upper {
+                found = true
+                break
+            }
+        }
+
+        if !found {
+            return false
+        }
+    }
+
+    return true
+}
+
+calculate :: (f: &Fzy, m: &Match, query: string) {
+    if query.count == 0 || query.count > m.str.count {
+        m.score = SCORE_MIN
+        return
+    }
+
+    if query.count == m.str.count {
+        for i := range query.count {
+            m.positions[i] = i
+        }
+
+        m.score = SCORE_MAX
+        return
+    }
+
+    f.B.count = m.str.count
+    f.B.reserve(f.B.count)
+
+    f.D.count = query.count * m.str.count
+    f.D.reserve(f.D.count)
+
+    f.M.count = query.count * m.str.count
+    f.M.reserve(f.M.count)
+
+    d := u8('/')
+    for i := range m.str.count {
+        c := m.str[i]
+        f.B[i] = bonus_states[bonus_index[c]][d]
+        d = c
+    }
+
+    dp: &f64
+    mp: &f64
+    dc: &f64
+    mc: &f64
+    for i := range query.count {
+        dc = &f.D[i * m.str.count]
+        mc = &f.M[i * m.str.count]
+
+        sp := SCORE_MIN
+        sg := if i == query.count - 1 then SCORE_GAP_TRAILING else SCORE_GAP_INNER
+
+        for j := range m.str.count {
+            if unicode.to_lower(rune(query[i])) == unicode.to_lower(rune(m.str[j])) {
+                score := SCORE_MIN
+                if i == 0 {
+                    score = (f64(j) * SCORE_GAP_LEADING) + f.B[j]
+                } else if j != 0 {
+                    score = max(*mem.offset(mp, j - 1) + f.B[j], *mem.offset(dp, j - 1) + SCORE_MATCH_CONSECUTIVE)
+                }
+
+                *mem.offset(dc, j) = score
+                sp = max(score, sp + sg)
+            } else {
+                *mem.offset(dc, j) = SCORE_MIN
+                sp = sp + sg
+            }
+
+            *mem.offset(mc, j) = sp
+        }
+
+        dp = dc
+        mp = mc
+    }
+
+    match_required := false
+    for i, j := query.count - 1, m.str.count - 1; i >= 0; i -= 1 {
+        for j >= 0 {
+            if f.D[i * m.str.count + j] != SCORE_MIN && (
+                match_required ||
+                f.D[i * m.str.count + j] == f.M[i * m.str.count + j]
+            ) {
+                match_required = (
+                    i != 0 &&
+                    j != 0 &&
+                    f.M[i * m.str.count + j] == f.D[(i - 1) * m.str.count + j - 1] + SCORE_MATCH_CONSECUTIVE
+                )
+                m.positions[i] = j; j -= 1
+                break
+            }
+
+            j -= 1
+        }
+    }
+
+    m.score = f.M[(query.count - 1) * m.str.count + m.str.count - 1]
+}
+
+SCORE_MAX :: math.INFINITY
+SCORE_MIN :: -math.INFINITY
+
+SCORE_GAP_INNER    :: -0.01
+SCORE_GAP_LEADING  :: -0.005
+SCORE_GAP_TRAILING :: -0.005
+
+SCORE_MATCH_DOT         :: 0.6
+SCORE_MATCH_WORD        :: 0.8
+SCORE_MATCH_SLASH       :: 0.9
+SCORE_MATCH_CAPITAL     :: 0.7
+SCORE_MATCH_CONSECUTIVE :: 1.0
+
+bonus_states :: [3][256]f64 {
+    1 = {
+        s64('/') = SCORE_MATCH_SLASH,
+        s64('-') = SCORE_MATCH_WORD,
+        s64('_') = SCORE_MATCH_WORD,
+        s64(' ') = SCORE_MATCH_WORD,
+        s64('.') = SCORE_MATCH_DOT,
+    },
+
+    2 = {
+        s64('/') = SCORE_MATCH_SLASH,
+        s64('-') = SCORE_MATCH_WORD,
+        s64('_') = SCORE_MATCH_WORD,
+        s64(' ') = SCORE_MATCH_WORD,
+        s64('.') = SCORE_MATCH_DOT,
+
+        s64('a') = SCORE_MATCH_CAPITAL,
+        s64('b') = SCORE_MATCH_CAPITAL,
+        s64('c') = SCORE_MATCH_CAPITAL,
+        s64('d') = SCORE_MATCH_CAPITAL,
+        s64('e') = SCORE_MATCH_CAPITAL,
+        s64('f') = SCORE_MATCH_CAPITAL,
+        s64('g') = SCORE_MATCH_CAPITAL,
+        s64('h') = SCORE_MATCH_CAPITAL,
+        s64('i') = SCORE_MATCH_CAPITAL,
+        s64('j') = SCORE_MATCH_CAPITAL,
+        s64('k') = SCORE_MATCH_CAPITAL,
+        s64('l') = SCORE_MATCH_CAPITAL,
+        s64('m') = SCORE_MATCH_CAPITAL,
+        s64('n') = SCORE_MATCH_CAPITAL,
+        s64('o') = SCORE_MATCH_CAPITAL,
+        s64('p') = SCORE_MATCH_CAPITAL,
+        s64('q') = SCORE_MATCH_CAPITAL,
+        s64('r') = SCORE_MATCH_CAPITAL,
+        s64('s') = SCORE_MATCH_CAPITAL,
+        s64('t') = SCORE_MATCH_CAPITAL,
+        s64('u') = SCORE_MATCH_CAPITAL,
+        s64('v') = SCORE_MATCH_CAPITAL,
+        s64('w') = SCORE_MATCH_CAPITAL,
+        s64('x') = SCORE_MATCH_CAPITAL,
+        s64('y') = SCORE_MATCH_CAPITAL,
+        s64('z') = SCORE_MATCH_CAPITAL,
+    }
+}
+
+bonus_index :: [256]u64 {
+    s64('A') = 2,
+    s64('B') = 2,
+    s64('C') = 2,
+    s64('D') = 2,
+    s64('E') = 2,
+    s64('F') = 2,
+    s64('G') = 2,
+    s64('H') = 2,
+    s64('I') = 2,
+    s64('J') = 2,
+    s64('K') = 2,
+    s64('L') = 2,
+    s64('M') = 2,
+    s64('N') = 2,
+    s64('O') = 2,
+    s64('P') = 2,
+    s64('Q') = 2,
+    s64('R') = 2,
+    s64('S') = 2,
+    s64('T') = 2,
+    s64('U') = 2,
+    s64('V') = 2,
+    s64('W') = 2,
+    s64('X') = 2,
+    s64('Y') = 2,
+    s64('Z') = 2,
+
+    s64('a') = 1,
+    s64('b') = 1,
+    s64('c') = 1,
+    s64('d') = 1,
+    s64('e') = 1,
+    s64('f') = 1,
+    s64('g') = 1,
+    s64('h') = 1,
+    s64('i') = 1,
+    s64('j') = 1,
+    s64('k') = 1,
+    s64('l') = 1,
+    s64('m') = 1,
+    s64('n') = 1,
+    s64('o') = 1,
+    s64('p') = 1,
+    s64('q') = 1,
+    s64('r') = 1,
+    s64('s') = 1,
+    s64('t') = 1,
+    s64('u') = 1,
+    s64('v') = 1,
+    s64('w') = 1,
+    s64('x') = 1,
+    s64('y') = 1,
+    s64('z') = 1,
+
+    s64('0') = 1,
+    s64('1') = 1,
+    s64('2') = 1,
+    s64('3') = 1,
+    s64('4') = 1,
+    s64('5') = 1,
+    s64('6') = 1,
+    s64('7') = 1,
+    s64('8') = 1,
+    s64('9') = 1,
+}
+
+mem     :: #import "memory"
+math    :: #import "math"
+slices  :: #import "slices"
+unicode :: #import "unicode"

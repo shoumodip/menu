@@ -1,0 +1,383 @@
+App :: struct {
+    prompt: prompt.Prompt
+    widths: [..]s64
+
+    items:   [..]string
+    anchor:  s64
+    current: s64
+
+    fzy: fzy.Fzy
+}
+
+free :: (this: &App) {
+    this.prompt.free()
+    this.widths.free()
+    this.items.free()
+    this.fzy.free()
+    mem.zero(this)
+}
+
+run :: (this: &App) -> string {
+    this.fzy.filter(this.items, "")
+
+    // Open the window
+    glfw.SetErrorCallback((code: s32, description: &s8) {
+        eprintln("Error: GLFW: \{string(description)}")
+        os.exit(1)
+    })
+
+    #if PLATFORM == .LINUX {
+        // libdecor slows down the initialization on wayland too much.
+        glfw.InitHint(glfw.PLATFORM, glfw.PLATFORM_X11)
+    }
+
+    glfw.Init()
+    defer glfw.Terminate()
+
+    glfw.WindowHint(glfw.CONTEXT_VERSION_MAJOR, 3)
+    glfw.WindowHint(glfw.CONTEXT_VERSION_MINOR, 3)
+    glfw.WindowHint(glfw.OPENGL_PROFILE, glfw.OPENGL_CORE_PROFILE)
+
+    glfw.WindowHint(glfw.DECORATED, glfw.FALSE)
+    glfw.WindowHint(glfw.RESIZABLE, glfw.FALSE)
+
+    height := s32((TEXT_PADDING + TEXT_SIZE + TEXT_PADDING) * (ITEMS + 1) + BORDER_WIDTH * 2)
+    width  := s32(f32(height) * 1.5)
+    window := glfw.CreateWindow(width, height, "Menu", null, null)
+    if window == null {
+        os.exit(1)
+    }
+    defer glfw.DestroyWindow(window)
+
+    glfw.MakeContextCurrent(window)
+    gl.load(3, 3, glfw.GetProcAddress)
+    gl.Enable(gl.BLEND)
+    gl.BlendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
+
+    // Loading the font can take some time. Set the background color for a seamless experience.
+    glr.begin(width, height)
+    glr.clear_background(BACKGROUND_COLOR)
+    glr.end()
+    glfw.SwapBuffers(window)
+
+    // Load the font
+    font := glr.load_font_from_memory(FONT)!
+    defer font.free()
+
+    // Handle the input events
+    input.init(window)
+    defer input.free()
+
+    for !bool(glfw.WindowShouldClose(window)) {
+        glfw.GetWindowSize(window, &width, &height)
+        for _, e := range input.events {
+            if e == {
+            case input.Key_Event
+                if e.action == glfw.PRESS || e.action == glfw.REPEAT {
+                    if e.key == 0 && e.mods == 0 {
+                        if e.cp >= 32 && e.cp <= 126 {
+                            this.prompt.insert(u8(e.cp))
+                        }
+                    } else {
+                        if e.key == {
+                        case glfw.KEY_BACKSPACE
+                            if bool(e.mods & glfw.MOD_CONTROL) || bool(e.mods & glfw.MOD_ALT) {
+                                this.prompt.delete(this.prompt.prev_word)
+                            } else {
+                                this.prompt.delete(this.prompt.prev_char)
+                            }
+
+                        case glfw.KEY_UP
+                            this.prev()
+
+                        case glfw.KEY_DOWN
+                            this.next()
+
+                        case glfw.KEY_N
+                            if bool(e.mods & glfw.MOD_CONTROL) {
+                                this.next()
+                            }
+
+                        case glfw.KEY_P
+                            if bool(e.mods & glfw.MOD_CONTROL) {
+                                this.next()
+                            }
+
+                        case glfw.KEY_TAB
+                            if bool(e.mods & glfw.MOD_SHIFT) {
+                                this.prev()
+                            } else {
+                                this.next()
+                            }
+
+                        case glfw.KEY_LEFT
+                            if bool(e.mods & glfw.MOD_CONTROL) || bool(e.mods & glfw.MOD_ALT) {
+                                this.prompt.prev_word()
+                            } else {
+                                this.prompt.prev_char()
+                            }
+
+                        case glfw.KEY_RIGHT
+                            if bool(e.mods & glfw.MOD_CONTROL) || bool(e.mods & glfw.MOD_ALT) {
+                                this.prompt.next_word()
+                            } else {
+                                this.prompt.next_char()
+                            }
+
+                        case glfw.KEY_A
+                            if bool(e.mods & glfw.MOD_CONTROL) {
+                                this.prompt.begin()
+                            }
+
+                        case glfw.KEY_E
+                            if bool(e.mods & glfw.MOD_CONTROL) {
+                                this.prompt.end()
+                            }
+
+                        case glfw.KEY_F
+                            if bool(e.mods & glfw.MOD_CONTROL) {
+                                this.prompt.next_char()
+                            } else if bool(e.mods & glfw.MOD_ALT) {
+                                this.prompt.next_word()
+                            }
+
+                        case glfw.KEY_B
+                            if bool(e.mods & glfw.MOD_CONTROL) {
+                                this.prompt.prev_char()
+                            } else if bool(e.mods & glfw.MOD_ALT) {
+                                this.prompt.prev_word()
+                            }
+
+                        case glfw.KEY_D
+                            if bool(e.mods & glfw.MOD_CONTROL) {
+                                this.prompt.delete(this.prompt.next_char)
+                            } else if bool(e.mods & glfw.MOD_ALT) {
+                                this.prompt.delete(this.prompt.next_word)
+                            }
+
+                        case glfw.KEY_U
+                            if bool(e.mods & glfw.MOD_CONTROL) {
+                                this.prompt.delete(this.prompt.begin)
+                            }
+
+                        case glfw.KEY_K
+                            if bool(e.mods & glfw.MOD_CONTROL) {
+                                this.prompt.delete(this.prompt.end)
+                            }
+
+                        case glfw.KEY_J
+                            if bool(e.mods & glfw.MOD_CONTROL) {
+                                return string(this.prompt.str[..])
+                            }
+
+                        case glfw.KEY_ENTER
+                            if this.current < this.fzy.matches.count {
+                                return this.fzy.matches[this.current].str
+                            }
+                            return ""
+
+                        case glfw.KEY_ESCAPE
+                            return ""
+
+                        case glfw.KEY_C
+                            if bool(e.mods & glfw.MOD_CONTROL) {
+                                return ""
+                            }
+                        }
+                    }
+                }
+
+            case input.Mouse_Scroll_Event
+                if e.offset.y > 0 {
+                    this.prev()
+                } else if e.offset.y < 0 {
+                    this.next()
+                }
+
+            case input.Mouse_Motion_Event
+                index := s64(e.position.y / LINE_HEIGHT)
+                if index != 0 && this.anchor + index - 1 < this.fzy.matches.count {
+                    this.current = this.anchor + index - 1
+                }
+
+            case input.Mouse_Button_Event
+                if e.button == glfw.MOUSE_BUTTON_LEFT && e.action == glfw.RELEASE {
+                    x, y: f64
+                    glfw.GetCursorPos(window, &x, &y)
+
+                    index := s64((y - BORDER_WIDTH) / LINE_HEIGHT)
+                    if index != 0 {
+                        index -= 1
+                        if this.anchor + index < this.fzy.matches.count {
+                            return this.fzy.matches[index].str
+                        }
+                    } else {
+                        pos := s64(x - BORDER_WIDTH - TEXT_PADDING)
+                        acc := 0
+
+                        this.prompt.cursor = this.prompt.str.count
+                        for i, width := range this.widths {
+                            if acc + width / 2 >= pos {
+                                this.prompt.cursor = i
+                                break
+                            }
+                            acc += width
+                        }
+                    }
+                }
+
+            case null
+                unreachable()
+            }
+        }
+
+        if this.prompt.changed {
+            this.fzy.filter(this.items, string(this.prompt.str[..]))
+            this.prompt.changed = false
+        }
+
+        glr.begin(width, height)
+        glr.clear_background(BACKGROUND_COLOR)
+
+        w := f32(width)
+        h := f32(height)
+
+        // Prompt
+        {
+            color := FOREGROUND_COLOR
+
+            glr.use_color_shader()
+            if this.fzy.matches.count == 0 {
+                glr.draw_quad({0, 0}, {w, 0}, {w, BORDER_WIDTH + LINE_HEIGHT}, {0, BORDER_WIDTH + LINE_HEIGHT}, NO_MATCH_COLOR)
+                color = BACKGROUND_COLOR
+            }
+
+            this.widths.count = 0
+            pen    := math.Vector3 {BORDER_WIDTH + TEXT_PADDING, BORDER_WIDTH + TEXT_PADDING}
+            cursor := pen
+            for i, ch := range this.prompt.str {
+                w := glr.draw_text(font, string([]u8(&ch, 1)), pen, TEXT_SIZE, color).x
+                if i == this.prompt.cursor {
+                    cursor = pen
+                }
+
+                pen.x += w
+                this.widths.push(s64(w))
+            }
+
+            if this.prompt.str.count == this.prompt.cursor {
+                cursor = pen
+            }
+
+            glr.use_color_shader()
+            glr.draw_quad(
+                {cursor.x + 1, BORDER_WIDTH + TEXT_PADDING},
+                {cursor.x + 1 + CURSOR_WIDTH, BORDER_WIDTH + TEXT_PADDING},
+                {cursor.x + 1 + CURSOR_WIDTH, BORDER_WIDTH + TEXT_PADDING + TEXT_SIZE},
+                {cursor.x + 1, BORDER_WIDTH + TEXT_PADDING + TEXT_SIZE},
+                color
+            )
+        }
+
+        // Items
+        {
+            pen := math.Vector3 {0, BORDER_WIDTH + LINE_HEIGHT}
+            for i := range this.anchor..min(this.anchor + ITEMS, this.fzy.matches.count) {
+                match := this.fzy.matches[i]
+                if i == this.current {
+                    glr.use_color_shader()
+                    glr.draw_quad(pen, pen + {w}, pen + {w, LINE_HEIGHT}, pen + {0, LINE_HEIGHT}, HIGHLIGHT_COLOR)
+                }
+
+                pen.x = TEXT_PADDING
+                lp := 0
+                for _, p := range match.positions {
+                    if lp < p {
+                        pen.x += glr.draw_text(font, match.str[lp..p], pen + {0, TEXT_PADDING}, TEXT_SIZE, FOREGROUND_COLOR).x
+                    }
+
+                    w := glr.prepare_text(font, match.str[p..p + 1], TEXT_SIZE).x
+                    lp = p + 1
+
+                    glr.use_color_shader()
+                    glr.draw_quad(
+                        pen,
+                        pen + {w},
+                        pen + {w, LINE_HEIGHT},
+                        pen + {0, LINE_HEIGHT},
+                        MATCH_COLOR
+                    )
+
+                    glr.draw_prepared_text(pen + {0, TEXT_PADDING}, BACKGROUND_COLOR)
+                    pen.x += w
+                }
+
+                glr.draw_text(font, match.str[lp..], pen + {0, TEXT_PADDING}, TEXT_SIZE, FOREGROUND_COLOR)
+                pen.y += LINE_HEIGHT
+            }
+        }
+
+        // Border
+        {
+            glr.use_color_shader()
+            glr.draw_quad({0, 0}, {w, 0}, {w, BORDER_WIDTH}, {0, BORDER_WIDTH}, BORDER_COLOR)
+            glr.draw_quad({w - BORDER_WIDTH, 0}, {w, 0}, {w, h}, {w - BORDER_WIDTH, h}, BORDER_COLOR)
+            glr.draw_quad({0, h - BORDER_WIDTH}, {w, h - BORDER_WIDTH}, {w, h}, {0, h}, BORDER_COLOR)
+            glr.draw_quad({0, 0}, {BORDER_WIDTH, 0}, {BORDER_WIDTH, h}, {0, h}, BORDER_COLOR)
+        }
+
+        glr.end()
+
+        glfw.SwapBuffers(window)
+        input.wait()
+    }
+
+    return ""
+}
+
+next :: (this: &App) {
+    if this.fzy.matches.count != 0 {
+        this.current += 1
+        if this.current == this.fzy.matches.count {
+            this.current = 0
+        }
+
+        if this.current >= this.anchor + ITEMS {
+            this.anchor = this.current - ITEMS + 1
+        }
+
+        if this.current < this.anchor {
+            this.anchor = this.current
+        }
+    }
+}
+
+prev :: (this: &App) {
+    if this.fzy.matches.count != 0 {
+        if this.current == 0 {
+            this.current = this.fzy.matches.count - 1
+        } else {
+            this.current -= 1
+        }
+
+        if this.current >= this.anchor + ITEMS {
+            this.anchor = this.current - ITEMS + 1
+        }
+
+        if this.current < this.anchor {
+            this.anchor = this.current
+        }
+    }
+}
+
+os      :: #import "os"
+gl      :: #import "opengl"
+glr     :: #import "opengl/renderer"
+mem     :: #import "memory"
+glfw    :: #import "glfw"
+math    :: #import "math"
+strings :: #import "strings"
+
+fzy    :: #import "fzy"
+input  :: #import "input"
+prompt :: #import "prompt"

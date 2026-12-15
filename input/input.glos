@@ -1,0 +1,68 @@
+Key_Event :: struct {
+    cp:     rune
+    key:    s32
+    mods:   s32
+    action: s32
+}
+
+Mouse_Scroll_Event :: struct {
+    offset: math.Vector2
+}
+
+Mouse_Button_Event :: struct {
+    button: s32
+    action: s32
+    mods:   s32
+}
+
+Mouse_Motion_Event :: struct {
+    position: math.Vector2
+}
+
+Event :: union {
+    Key_Event
+    Mouse_Scroll_Event
+    Mouse_Button_Event
+    Mouse_Motion_Event
+}
+
+init :: (window: &glfw.Window) {
+    glfw.SetCharModsCallback(window, (window: &glfw.Window, cp: u32, mods: s32) {
+        events.push(Key_Event {cp = rune(cp), mods = mods, action = glfw.PRESS})
+    })
+
+    glfw.SetKeyCallback(window, (window: &glfw.Window, key: s32, scancode: s32, action: s32, mods: s32) {
+        events.push(Key_Event {key = key, mods = mods, action = action})
+    })
+
+    glfw.SetMouseButtonCallback(window, (window: &glfw.Window, button: s32, action: s32, mods: s32) {
+        events.push(Mouse_Button_Event {button, action, mods})
+    })
+
+    glfw.SetScrollCallback(window, (window: &glfw.Window, x: f64, y: f64) {
+        events.push(Mouse_Scroll_Event {{f32(x), f32(y)}})
+    })
+
+    glfw.SetCursorPosCallback(window, (window: &glfw.Window, x: f64, y: f64) {
+        events.push(Mouse_Motion_Event {{f32(x), f32(y)}})
+    })
+}
+
+poll :: inline () {
+    events.count = 0
+    glfw.PollEvents()
+}
+
+wait :: inline () {
+    events.count = 0
+    glfw.WaitEvents()
+}
+
+free :: inline () {
+    events.free()
+}
+
+events: [..]Event
+
+glfw :: #import "glfw"
+math :: #import "math"
