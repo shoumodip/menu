@@ -20,39 +20,17 @@ free :: (this: &App) {
 run :: (this: &App) -> string {
     this.fzy.filter(this.items, "")
 
-    // Open the window
-    glfw.SetErrorCallback((code: s32, description: &s8) {
-        eprintln("Error: GLFW: \{string(description)}")
-        os.exit(1)
-    })
-
-    #if PLATFORM == .LINUX {
-        // libdecor slows down the initialization on wayland too much.
-        glfw.InitHint(glfw.PLATFORM, glfw.PLATFORM_X11)
-    }
-
-    glfw.Init()
     defer glfw.Terminate()
-
-    glfw.WindowHint(glfw.CONTEXT_VERSION_MAJOR, 3)
-    glfw.WindowHint(glfw.CONTEXT_VERSION_MINOR, 3)
-    glfw.WindowHint(glfw.OPENGL_PROFILE, glfw.OPENGL_CORE_PROFILE)
-
-    glfw.WindowHint(glfw.DECORATED, glfw.FALSE)
-    glfw.WindowHint(glfw.RESIZABLE, glfw.FALSE)
-
     height := s32((TEXT_PADDING + TEXT_SIZE + TEXT_PADDING) * (ITEMS + 1) + BORDER_WIDTH * 2)
     width  := s32(f32(height) * 1.5)
-    window := glfw.CreateWindow(width, height, "Menu", null, null)
+    window := glfw.open_window(width, height, "Menu", window_hints = {
+        {glfw.DECORATED, glfw.FALSE},
+        {glfw.RESIZABLE, glfw.FALSE},
+    })
     if window == null {
         os.exit(1)
     }
     defer glfw.DestroyWindow(window)
-
-    glfw.MakeContextCurrent(window)
-    gl.load(3, 3, glfw.GetProcAddress)
-    gl.Enable(gl.BLEND)
-    gl.BlendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
 
     // Loading the font can take some time. Set the background color for a seamless experience.
     glr.begin(width, height)
@@ -65,142 +43,150 @@ run :: (this: &App) -> string {
     defer font.free()
 
     // Handle the input events
-    input.init(window)
-    defer input.free()
+    glfw.begin_immediate_events(window)
+    defer glfw.end_immediate_events(window)
 
-    for !bool(glfw.WindowShouldClose(window)) {
-        glfw.GetWindowSize(window, &width, &height)
-        for _, e := range input.events {
+    for !glfw.WindowShouldClose(window) {
+        for _, e := range glfw.get_immediate_events() {
             if e == {
-            case input.Key_Event
+            case glfw.Event_Window_Size
+                width  = e.width
+                height = e.height
+
+            case glfw.Event_Char
+                if e.codepoint >= 32 && e.codepoint <= 126 {
+                    this.prompt.insert(u8(e.codepoint))
+                }
+
+            case glfw.Event_Key
                 if e.action == glfw.PRESS || e.action == glfw.REPEAT {
-                    if e.key == 0 && e.mods == 0 {
-                        if e.cp >= 32 && e.cp <= 126 {
-                            this.prompt.insert(u8(e.cp))
+                    if e.key == {
+                    case glfw.KEY_BACKSPACE
+                        if bool(e.mods & glfw.MOD_CONTROL) || bool(e.mods & glfw.MOD_ALT) {
+                            this.prompt.delete(this.prompt.prev_word)
+                        } else {
+                            this.prompt.delete(this.prompt.prev_char)
                         }
-                    } else {
-                        if e.key == {
-                        case glfw.KEY_BACKSPACE
-                            if bool(e.mods & glfw.MOD_CONTROL) || bool(e.mods & glfw.MOD_ALT) {
-                                this.prompt.delete(this.prompt.prev_word)
-                            } else {
-                                this.prompt.delete(this.prompt.prev_char)
-                            }
 
-                        case glfw.KEY_UP
-                            this.prev()
+                    case glfw.KEY_UP
+                        this.prev()
 
-                        case glfw.KEY_DOWN
+                    case glfw.KEY_DOWN
+                        this.next()
+
+                    case glfw.KEY_N
+                        if bool(e.mods & glfw.MOD_CONTROL) {
                             this.next()
+                        }
 
-                        case glfw.KEY_N
-                            if bool(e.mods & glfw.MOD_CONTROL) {
-                                this.next()
-                            }
+                    case glfw.KEY_P
+                        if bool(e.mods & glfw.MOD_CONTROL) {
+                            this.next()
+                        }
 
-                        case glfw.KEY_P
-                            if bool(e.mods & glfw.MOD_CONTROL) {
-                                this.next()
-                            }
+                    case glfw.KEY_TAB
+                        if bool(e.mods & glfw.MOD_SHIFT) {
+                            this.prev()
+                        } else {
+                            this.next()
+                        }
 
-                        case glfw.KEY_TAB
-                            if bool(e.mods & glfw.MOD_SHIFT) {
-                                this.prev()
-                            } else {
-                                this.next()
-                            }
+                    case glfw.KEY_LEFT
+                        if bool(e.mods & glfw.MOD_CONTROL) || bool(e.mods & glfw.MOD_ALT) {
+                            this.prompt.prev_word()
+                        } else {
+                            this.prompt.prev_char()
+                        }
 
-                        case glfw.KEY_LEFT
-                            if bool(e.mods & glfw.MOD_CONTROL) || bool(e.mods & glfw.MOD_ALT) {
-                                this.prompt.prev_word()
-                            } else {
-                                this.prompt.prev_char()
-                            }
+                    case glfw.KEY_RIGHT
+                        if bool(e.mods & glfw.MOD_CONTROL) || bool(e.mods & glfw.MOD_ALT) {
+                            this.prompt.next_word()
+                        } else {
+                            this.prompt.next_char()
+                        }
 
-                        case glfw.KEY_RIGHT
-                            if bool(e.mods & glfw.MOD_CONTROL) || bool(e.mods & glfw.MOD_ALT) {
-                                this.prompt.next_word()
-                            } else {
-                                this.prompt.next_char()
-                            }
+                    case glfw.KEY_A
+                        if bool(e.mods & glfw.MOD_CONTROL) {
+                            this.prompt.begin()
+                        }
 
-                        case glfw.KEY_A
-                            if bool(e.mods & glfw.MOD_CONTROL) {
-                                this.prompt.begin()
-                            }
+                    case glfw.KEY_E
+                        if bool(e.mods & glfw.MOD_CONTROL) {
+                            this.prompt.end()
+                        }
 
-                        case glfw.KEY_E
-                            if bool(e.mods & glfw.MOD_CONTROL) {
-                                this.prompt.end()
-                            }
+                    case glfw.KEY_F
+                        if bool(e.mods & glfw.MOD_CONTROL) {
+                            this.prompt.next_char()
+                        } else if bool(e.mods & glfw.MOD_ALT) {
+                            this.prompt.next_word()
+                        }
 
-                        case glfw.KEY_F
-                            if bool(e.mods & glfw.MOD_CONTROL) {
-                                this.prompt.next_char()
-                            } else if bool(e.mods & glfw.MOD_ALT) {
-                                this.prompt.next_word()
-                            }
+                    case glfw.KEY_B
+                        if bool(e.mods & glfw.MOD_CONTROL) {
+                            this.prompt.prev_char()
+                        } else if bool(e.mods & glfw.MOD_ALT) {
+                            this.prompt.prev_word()
+                        }
 
-                        case glfw.KEY_B
-                            if bool(e.mods & glfw.MOD_CONTROL) {
-                                this.prompt.prev_char()
-                            } else if bool(e.mods & glfw.MOD_ALT) {
-                                this.prompt.prev_word()
-                            }
+                    case glfw.KEY_D
+                        if bool(e.mods & glfw.MOD_CONTROL) {
+                            this.prompt.delete(this.prompt.next_char)
+                        } else if bool(e.mods & glfw.MOD_ALT) {
+                            this.prompt.delete(this.prompt.next_word)
+                        }
 
-                        case glfw.KEY_D
-                            if bool(e.mods & glfw.MOD_CONTROL) {
-                                this.prompt.delete(this.prompt.next_char)
-                            } else if bool(e.mods & glfw.MOD_ALT) {
-                                this.prompt.delete(this.prompt.next_word)
-                            }
+                    case glfw.KEY_U
+                        if bool(e.mods & glfw.MOD_CONTROL) {
+                            this.prompt.delete(this.prompt.begin)
+                        }
 
-                        case glfw.KEY_U
-                            if bool(e.mods & glfw.MOD_CONTROL) {
-                                this.prompt.delete(this.prompt.begin)
-                            }
+                    case glfw.KEY_K
+                        if bool(e.mods & glfw.MOD_CONTROL) {
+                            this.prompt.delete(this.prompt.end)
+                        }
 
-                        case glfw.KEY_K
-                            if bool(e.mods & glfw.MOD_CONTROL) {
-                                this.prompt.delete(this.prompt.end)
-                            }
+                    case glfw.KEY_J
+                        if bool(e.mods & glfw.MOD_CONTROL) {
+                            return string(this.prompt.str[..])
+                        }
 
-                        case glfw.KEY_J
-                            if bool(e.mods & glfw.MOD_CONTROL) {
-                                return string(this.prompt.str[..])
-                            }
+                    case glfw.KEY_ENTER
+                        if this.current < this.fzy.matches.count {
+                            return this.fzy.matches[this.current].str
+                        }
+                        return ""
 
-                        case glfw.KEY_ENTER
-                            if this.current < this.fzy.matches.count {
-                                return this.fzy.matches[this.current].str
-                            }
+                    case glfw.KEY_ESCAPE
+                        return ""
+
+                    case glfw.KEY_C
+                        if bool(e.mods & glfw.MOD_CONTROL) {
                             return ""
-
-                        case glfw.KEY_ESCAPE
-                            return ""
-
-                        case glfw.KEY_C
-                            if bool(e.mods & glfw.MOD_CONTROL) {
-                                return ""
-                            }
                         }
                     }
                 }
 
-            case input.Mouse_Scroll_Event
-                if e.offset.y > 0 {
+            case glfw.Event_Scroll
+                if e.yoffset > 0 {
                     this.prev()
-                } else if e.offset.y < 0 {
+                } else if e.yoffset < 0 {
                     this.next()
                 }
 
-            case input.Mouse_Motion_Event
-                index := s64(e.position.y / LINE_HEIGHT)
-                if index != 0 && this.anchor + index - 1 < this.fzy.matches.count {
-                    this.current = this.anchor + index - 1
+            case glfw.Event_Cursor_Pos
+                #static first := true
+                if first {
+                    // Skip the first cursor position event
+                    first = false
+                } else {
+                    index := s64(e.ypos / LINE_HEIGHT)
+                    if index != 0 && this.anchor + index - 1 < this.fzy.matches.count {
+                        this.current = this.anchor + index - 1
+                    }
                 }
 
-            case input.Mouse_Button_Event
+            case glfw.Event_Mouse_Button
                 if e.button == glfw.MOUSE_BUTTON_LEFT && e.action == glfw.RELEASE {
                     x, y: f64
                     glfw.GetCursorPos(window, &x, &y)
@@ -226,8 +212,7 @@ run :: (this: &App) -> string {
                     }
                 }
 
-            case null
-                unreachable()
+            case
             }
         }
 
@@ -329,7 +314,7 @@ run :: (this: &App) -> string {
         glr.end()
 
         glfw.SwapBuffers(window)
-        input.wait()
+        glfw.WaitEvents()
     }
 
     return ""
@@ -379,5 +364,4 @@ math    :: #import "math"
 strings :: #import "strings"
 
 fzy    :: #import "fzy"
-input  :: #import "input"
 prompt :: #import "prompt"
