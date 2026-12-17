@@ -20,13 +20,12 @@ free :: (this: &App) {
 run :: (this: &App) -> string {
     this.fzy.filter(this.items, "")
 
-    defer glfw.Terminate()
     height := s32((TEXT_PADDING + TEXT_SIZE + TEXT_PADDING) * (ITEMS + 1) + BORDER_WIDTH * 2)
     width  := s32(f32(height) * 1.5)
     window := glfw.open_window(width, height, "Menu", window_hints = {
         {glfw.DECORATED, glfw.FALSE},
         {glfw.RESIZABLE, glfw.FALSE},
-    })
+    }, use_immediate_events = true)
     if window == null {
         os.exit(1)
     }
@@ -42,12 +41,8 @@ run :: (this: &App) -> string {
     font := glr.load_font_from_memory(FONT)!
     defer font.free()
 
-    // Handle the input events
-    glfw.begin_immediate_events(window)
-    defer glfw.end_immediate_events(window)
-
     for !glfw.WindowShouldClose(window) {
-        for _, e := range glfw.get_immediate_events() {
+        for _, e := range glfw.events {
             if e == {
             case glfw.Event_Window_Size
                 width  = e.width
