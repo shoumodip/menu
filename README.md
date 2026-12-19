@@ -2,7 +2,7 @@
 Selection Menu written in [Glos](https://github.com/glos-lang/glos).
 
 ## Quick Start
-Depends on GLFW, OpenGL, and FreeType.
+Depends on GLFW, OpenGL, FreeType and HarfBuzz.
 
 ```console
 $ glos .
