@@ -42,7 +42,7 @@ run :: (this: &App) -> string {
     defer font.free()
 
     for !glfw.WindowShouldClose(window) {
-        for _, e := range glfw.events {
+        for _, e := range glfw.immediate_events {
             if e == {
             case glfw.Event_Window_Size
                 width  = e.width
