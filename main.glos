@@ -6,12 +6,9 @@ main :: () {
     a: app.App
     defer a.free()
 
-    b: strings.Builder
-    defer b.free()
-
     if run {
-        bounds: [..]struct { begin, end: s64 }
-        defer bounds.free()
+        arena: arena.Arena
+        defer arena.free()
 
         path := os.getenv("PATH")
         for path != "" {
@@ -25,9 +22,7 @@ main :: () {
             if err == null {
                 for it, err := range &di {
                     if err == null {
-                        begin := b.count
-                        b.write([]u8(it.name))!
-                        bounds.push({begin, b.count})
+                        a.items.push(it.name.clone(allocator = &arena)!)
                     } else {
                         eprintln("Error: Could not read contents of directory '\{dir}': \{err}")
                     }
@@ -37,28 +32,38 @@ main :: () {
             }
         }
 
-        for _, bound := range bounds {
-            a.items.push(string(b[bound.begin..bound.end]))
-        }
-
-        if s := a.run(); s != "" {
-            os.spawn(s)
-        }
-    } else {
-        if _, err := io.copy(&b, os.stdin); err != null {
-            eprintln("Error: \{err}")
+        s, has := a.run()
+        if !has {
             os.exit(1)
         }
 
-        for contents := string(b[..]); contents != "" {
-            line: string
-            line, contents, _ = contents.split('\n')
-            a.items.push(line)
+        if s != "" {
+            os.spawn(s)
         }
+        return
+    }
 
-        if s := a.run(); s != "" {
-            println(s)
-        }
+    b: strings.Builder
+    defer b.free()
+
+    if _, err := io.copy(&b, os.stdin); err != null {
+        eprintln("Error: \{err}")
+        os.exit(1)
+    }
+
+    for contents := string(b[..]); contents != "" {
+        line: string
+        line, contents, _ = contents.split('\n')
+        a.items.push(line)
+    }
+
+    s, has := a.run()
+    if !has {
+        os.exit(1)
+    }
+
+    if s != "" {
+        println(s)
     }
 }
 
@@ -66,4 +71,5 @@ io      :: #import "io"
 os      :: #import "os"
 app     :: #import "app"
 flag    :: #import "flag"
+arena   :: #import "arena"
 strings :: #import "strings"

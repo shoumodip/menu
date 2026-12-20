@@ -17,7 +17,7 @@ free :: (this: &App) {
     mem.zero(this)
 }
 
-run :: (this: &App) -> string {
+run :: (this: &App) -> string, bool {
     this.fzy.filter(this.items, "")
 
     height := s32((TEXT_PADDING + TEXT_SIZE + TEXT_PADDING) * (ITEMS + 1) + BORDER_WIDTH * 2)
@@ -83,7 +83,7 @@ run :: (this: &App) -> string {
 
                     case glfw.KEY_P
                         if bool(e.mods & glfw.MOD_CONTROL) {
-                            this.next()
+                            this.prev()
                         }
 
                     case glfw.KEY_TAB
@@ -150,21 +150,21 @@ run :: (this: &App) -> string {
 
                     case glfw.KEY_J
                         if bool(e.mods & glfw.MOD_CONTROL) {
-                            return string(this.prompt.str[..])
+                            return string(this.prompt.str[..]), true
                         }
 
                     case glfw.KEY_ENTER
                         if this.current < this.fzy.matches.count {
-                            return this.fzy.matches[this.current].str
+                            return this.fzy.matches[this.current].str, true
                         }
-                        return ""
+                        return "", true
 
                     case glfw.KEY_ESCAPE
-                        return ""
+                        return "", false
 
                     case glfw.KEY_C
                         if bool(e.mods & glfw.MOD_CONTROL) {
-                            return ""
+                            return "", false
                         }
                     }
                 }
@@ -197,7 +197,7 @@ run :: (this: &App) -> string {
                     if index != 0 {
                         index -= 1
                         if this.anchor + index < this.fzy.matches.count {
-                            return this.fzy.matches[index].str
+                            return this.fzy.matches[index].str, true
                         }
                     } else {
                         pos := s64(x - BORDER_WIDTH - TEXT_PADDING)
@@ -273,6 +273,7 @@ run :: (this: &App) -> string {
                 match := this.fzy.matches[i]
                 if i == this.current {
                     glr.use_color_shader()
+                    pen.x = 0
                     glr.draw_quad(pen, pen + {w}, pen + {w, line_height}, pen + {0, line_height}, HIGHLIGHT_COLOR)
                 }
 
@@ -319,7 +320,7 @@ run :: (this: &App) -> string {
         glfw.WaitEvents()
     }
 
-    return ""
+    return "", false
 }
 
 next :: (this: &App) {
