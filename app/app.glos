@@ -25,21 +25,27 @@ run :: (this: &App) -> string {
     window := glfw.open_window(width, height, "Menu", window_hints = {
         {glfw.DECORATED, glfw.FALSE},
         {glfw.RESIZABLE, glfw.FALSE},
+        {glfw.VISIBLE, glfw.FALSE},
     }, use_immediate_events = true)
     if window == null {
         os.exit(1)
     }
     defer glfw.DestroyWindow(window)
 
-    // Loading the font can take some time. Set the background color for a seamless experience.
-    glr.begin(width, height)
-    glr.clear_background(BACKGROUND_COLOR)
-    glr.end()
-    glfw.SwapBuffers(window)
-
     // Load the font
     font := glr.load_font_from_memory(FONT)!
     defer font.free()
+
+    line_height := glr.prepare_text(font, TEXT_SIZE, "E").y + TEXT_PADDING * 2
+    glfw.SetWindowSize(window, width, s32(line_height * (ITEMS + 1)) + 2 * BORDER_WIDTH)
+    make_window_centered(window)
+
+    glfw.PollEvents()
+    glr.begin(width, height)
+    glr.clear_background(BACKGROUND_COLOR)
+    glr.end()
+    glfw.ShowWindow(window)
+    glfw.SwapBuffers(window)
 
     for !glfw.WindowShouldClose(window) {
         for _, e := range glfw.immediate_events {
@@ -47,6 +53,7 @@ run :: (this: &App) -> string {
             case glfw.Event_Window_Size
                 width  = e.width
                 height = e.height
+                make_window_centered(window)
 
             case glfw.Event_Char
                 if e.codepoint >= 32 && e.codepoint <= 126 {
@@ -175,7 +182,7 @@ run :: (this: &App) -> string {
                     // Skip the first cursor position event
                     first = false
                 } else {
-                    index := s64(e.ypos / LINE_HEIGHT)
+                    index := s64(e.ypos / f64(line_height))
                     if index != 0 && this.anchor + index - 1 < this.fzy.matches.count {
                         this.current = this.anchor + index - 1
                     }
@@ -186,7 +193,7 @@ run :: (this: &App) -> string {
                     x, y: f64
                     glfw.GetCursorPos(window, &x, &y)
 
-                    index := s64((y - BORDER_WIDTH) / LINE_HEIGHT)
+                    index := s64((y - BORDER_WIDTH) / f64(line_height))
                     if index != 0 {
                         index -= 1
                         if this.anchor + index < this.fzy.matches.count {
@@ -228,7 +235,7 @@ run :: (this: &App) -> string {
 
             glr.use_color_shader()
             if this.fzy.matches.count == 0 {
-                glr.draw_quad({0, 0}, {w, 0}, {w, BORDER_WIDTH + LINE_HEIGHT}, {0, BORDER_WIDTH + LINE_HEIGHT}, NO_MATCH_COLOR)
+                glr.draw_quad({0, 0}, {w, 0}, {w, BORDER_WIDTH + line_height}, {0, BORDER_WIDTH + line_height}, NO_MATCH_COLOR)
                 color = BACKGROUND_COLOR
             }
 
@@ -236,7 +243,7 @@ run :: (this: &App) -> string {
             pen    := math.Vector3 {BORDER_WIDTH + TEXT_PADDING, BORDER_WIDTH + TEXT_PADDING}
             cursor := pen
             for i, ch := range this.prompt.str {
-                w := glr.draw_text(font, string([]u8(&ch, 1)), pen, TEXT_SIZE, color).x
+                w := glr.draw_text(font, TEXT_SIZE, string([]u8(&ch, 1)), pen, color).x
                 if i == this.prompt.cursor {
                     cursor = pen
                 }
@@ -253,38 +260,38 @@ run :: (this: &App) -> string {
             glr.draw_quad(
                 {cursor.x + 1, BORDER_WIDTH + TEXT_PADDING},
                 {cursor.x + 1 + CURSOR_WIDTH, BORDER_WIDTH + TEXT_PADDING},
-                {cursor.x + 1 + CURSOR_WIDTH, BORDER_WIDTH + TEXT_PADDING + TEXT_SIZE},
-                {cursor.x + 1, BORDER_WIDTH + TEXT_PADDING + TEXT_SIZE},
+                {cursor.x + 1 + CURSOR_WIDTH, BORDER_WIDTH + line_height - TEXT_PADDING},
+                {cursor.x + 1, BORDER_WIDTH + line_height - TEXT_PADDING},
                 color
             )
         }
 
         // Items
         {
-            pen := math.Vector3 {0, BORDER_WIDTH + LINE_HEIGHT}
+            pen := math.Vector3 {0, BORDER_WIDTH + line_height}
             for i := range this.anchor..min(this.anchor + ITEMS, this.fzy.matches.count) {
                 match := this.fzy.matches[i]
                 if i == this.current {
                     glr.use_color_shader()
-                    glr.draw_quad(pen, pen + {w}, pen + {w, LINE_HEIGHT}, pen + {0, LINE_HEIGHT}, HIGHLIGHT_COLOR)
+                    glr.draw_quad(pen, pen + {w}, pen + {w, line_height}, pen + {0, line_height}, HIGHLIGHT_COLOR)
                 }
 
                 pen.x = TEXT_PADDING
                 lp := 0
                 for _, p := range match.positions {
                     if lp < p {
-                        pen.x += glr.draw_text(font, match.str[lp..p], pen + {0, TEXT_PADDING}, TEXT_SIZE, FOREGROUND_COLOR).x
+                        pen.x += glr.draw_text(font, TEXT_SIZE, match.str[lp..p], pen + {0, TEXT_PADDING}, FOREGROUND_COLOR).x
                     }
 
-                    w := glr.prepare_text(font, match.str[p..p + 1], TEXT_SIZE).x
+                    w := glr.prepare_text(font, TEXT_SIZE, match.str[p..p + 1]).x
                     lp = p + 1
 
                     glr.use_color_shader()
                     glr.draw_quad(
                         pen,
                         pen + {w},
-                        pen + {w, LINE_HEIGHT},
-                        pen + {0, LINE_HEIGHT},
+                        pen + {w, line_height},
+                        pen + {0, line_height},
                         MATCH_COLOR
                     )
 
@@ -292,8 +299,8 @@ run :: (this: &App) -> string {
                     pen.x += w
                 }
 
-                glr.draw_text(font, match.str[lp..], pen + {0, TEXT_PADDING}, TEXT_SIZE, FOREGROUND_COLOR)
-                pen.y += LINE_HEIGHT
+                glr.draw_text(font, TEXT_SIZE, match.str[lp..], pen + {0, TEXT_PADDING}, FOREGROUND_COLOR)
+                pen.y += line_height
             }
         }
 
@@ -348,6 +355,44 @@ prev :: (this: &App) {
             this.anchor = this.current
         }
     }
+}
+
+#private...
+make_window_centered :: (window: &glfw.Window) {
+    if window == null {
+        return
+    }
+
+    win_x, win_y, win_w, win_h: s32
+    glfw.GetWindowPos(window, &win_x, &win_y)
+    glfw.GetWindowSize(window, &win_w, &win_h)
+
+    mode: &glfw.Vid_Mode
+    if target := glfw.GetWindowMonitor(window); target == null {
+        count: s32
+        monitors := glfw.GetMonitors(&count)
+        monitors := []&glfw.Monitor(monitors, count)
+        target    = glfw.GetPrimaryMonitor()
+
+        max_overlap: s32
+        for i := range count {
+            mon_x, mon_y: s32
+            glfw.GetMonitorPos(monitors[i], &mon_x, &mon_y)
+
+            if mode = glfw.GetVideoMode(monitors[i]); mode == null {
+                continue
+            }
+
+            overlap_w := max(min(win_x + win_w, mon_x + mode.width) - max(win_x, mon_x), 0)
+            overlap_h := max(min(win_y + win_h, mon_y + mode.height) - max(win_y, mon_y), 0)
+            if area := overlap_w * overlap_h; area > max_overlap {
+                max_overlap = area
+                target = monitors[i]
+            }
+        }
+    }
+
+    glfw.SetWindowPos(window, (mode.width - win_w) / 2, (mode.height - win_h) / 2)
 }
 
 os      :: #import "os"
