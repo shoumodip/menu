@@ -1,8 +1,6 @@
 App :: struct {
-    prompt: prompt.Prompt
-    widths: [..]s64
-
     items:   [..]string
+    prompt:  prompt.Prompt
     anchor:  s64
     current: s64
 
@@ -11,7 +9,6 @@ App :: struct {
 
 free :: (this: &App) {
     this.prompt.free()
-    this.widths.free()
     this.items.free()
     this.fzy.free()
     mem.zero(this)
@@ -194,29 +191,18 @@ run :: (this: &App) -> string, bool {
                 color = BACKGROUND_COLOR
             }
 
-            this.widths.count = 0
             pen    := math.Vector3 {BORDER_WIDTH + TEXT_PADDING, BORDER_WIDTH + TEXT_PADDING}
-            cursor := pen
-            for i, ch := range this.prompt.str {
-                w := glr.draw_text(font, TEXT_SIZE, string([]u8(&ch, 1)), pen, color).x
-                if i == this.prompt.cursor {
-                    cursor = pen
-                }
-
-                pen.x += w
-                this.widths.push(s64(w))
-            }
-
-            if this.prompt.str.count == this.prompt.cursor {
-                cursor = pen
+            cursor := pen.x + glr.draw_text(font, TEXT_SIZE, string(this.prompt.str[..this.prompt.cursor]), pen, color).x
+            if this.prompt.cursor < this.prompt.str.count {
+                glr.draw_text(font, TEXT_SIZE, string(this.prompt.str[this.prompt.cursor..]), {cursor, pen.y}, color)
             }
 
             glr.use_color_shader()
             glr.draw_quad(
-                {cursor.x + 1, BORDER_WIDTH + TEXT_PADDING},
-                {cursor.x + 1 + CURSOR_WIDTH, BORDER_WIDTH + TEXT_PADDING},
-                {cursor.x + 1 + CURSOR_WIDTH, BORDER_WIDTH + line_height - TEXT_PADDING},
-                {cursor.x + 1, BORDER_WIDTH + line_height - TEXT_PADDING},
+                {cursor + 1, BORDER_WIDTH + TEXT_PADDING},
+                {cursor + 1 + CURSOR_WIDTH, BORDER_WIDTH + TEXT_PADDING},
+                {cursor + 1 + CURSOR_WIDTH, BORDER_WIDTH + line_height - TEXT_PADDING},
+                {cursor + 1, BORDER_WIDTH + line_height - TEXT_PADDING},
                 color
             )
         }
