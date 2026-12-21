@@ -169,51 +169,6 @@ run :: (this: &App) -> string, bool {
                     }
                 }
 
-            case glfw.Event_Scroll
-                if e.yoffset > 0 {
-                    this.prev()
-                } else if e.yoffset < 0 {
-                    this.next()
-                }
-
-            case glfw.Event_Cursor_Pos
-                #static first := true
-                if first {
-                    // Skip the first cursor position event
-                    first = false
-                } else {
-                    index := s64(e.ypos / f64(line_height))
-                    if index != 0 && this.anchor + index - 1 < this.fzy.matches.count {
-                        this.current = this.anchor + index - 1
-                    }
-                }
-
-            case glfw.Event_Mouse_Button
-                if e.button == glfw.MOUSE_BUTTON_LEFT && e.action == glfw.RELEASE {
-                    x, y: f64
-                    glfw.GetCursorPos(window, &x, &y)
-
-                    index := s64((y - BORDER_WIDTH) / f64(line_height))
-                    if index != 0 {
-                        index -= 1
-                        if this.anchor + index < this.fzy.matches.count {
-                            return this.fzy.matches[index].str, true
-                        }
-                    } else {
-                        pos := s64(x - BORDER_WIDTH - TEXT_PADDING)
-                        acc := 0
-
-                        this.prompt.cursor = this.prompt.str.count
-                        for i, width := range this.widths {
-                            if acc + width / 2 >= pos {
-                                this.prompt.cursor = i
-                                break
-                            }
-                            acc += width
-                        }
-                    }
-                }
-
             case
             }
         }

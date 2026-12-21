@@ -33,6 +33,3 @@ $ ./menu -run
 | <kbd>A-d</kbd> | Delete a word right of the cursor |
 | <kbd>C-k</kbd> | Delete everything right of the cursor |
 | <kbd>C-u</kbd> | Delete everything left of the cursor |
-
-## Mouse
-The mouse behaves as expected
