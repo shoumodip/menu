@@ -166,6 +166,9 @@ run :: (this: &App) -> string, bool {
                     }
                 }
 
+            case glfw.Event_Window_Close
+                glfw.SetWindowShouldClose(window, true)
+
             case
             }
         }
